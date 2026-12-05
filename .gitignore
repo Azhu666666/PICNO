@@ -1,0 +1,28 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Datasets & large artifacts (keep repository clean)
+data/
+datasets/
+*.gdf
+*.mat
+*.edf
+*.npz
+*.pt
+*.pth
+*.ckpt
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
