@@ -10,7 +10,7 @@ Verifies:
      phase-gauge-invariant Daleckii-Krein analytical derivative vs. central finite differences (< 1e-8),
      and explicit phase-gauge invariance check.
   4. Identical fixed-weight forward pass of B2, B3, and B4 across 62 -> 22 -> 13 -> 3 channels.
-  5. Uniform-prior single-trial entropy-weighted Log-PoE fusion (Eq. 5).
+  5. Uniform-prior single-trial entropy-weighted Log-PoE fusion (Eq. 7).
 
 Run:
     python verify_theorems_and_montage.py
@@ -173,7 +173,7 @@ def main() -> None:
             assert out2.shape == (2, 4) and out3.shape == (2, 4) and out4.shape == (2, 4)
     print("[Montage Invariance] Single fixed-weight B2/B3/B4 executed cleanly on 62, 22, 13, and 3 channels!")
 
-    # 5. Uniform-prior Log-PoE check (Eq. 5)
+    # 5. Uniform-prior Log-PoE check (Eq. 7)
     p_fused = uniform_entropy_log_poe([np.array([[0.8, 0.1, 0.05, 0.05]]), np.array([[0.4, 0.3, 0.2, 0.1]])])
     assert np.isclose(p_fused.sum(), 1.0) and int(p_fused.argmax()) == 0
     print("[ALL CHECKS PASSED] PICNO open-source release verified successfully!")

@@ -187,6 +187,8 @@ def main() -> None:
     print("\nCross-hardware fixed-weight latency (PICNO-3, Pure CPU):")
     for label, ms in cpu_res["montage_ms"].items():
         print(f"  - {label:6s}: {ms:.2f} ms / trial")
+    print("\nNote: Standalone reference modules implement the pure parameter-free L_polar variant (118.5K/seed, Table S-VII pure_lpolar);")
+    print("      full manuscript Table 6 profile (139.0K/seed) adds optional residual spatial refinement and multi-scale SPDBN affine params.")
 
 
 if __name__ == "__main__":

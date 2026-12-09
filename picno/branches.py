@@ -410,7 +410,7 @@ class DualViewHPDBN(nn.Module):
 
 
 class PICNOB2ComplexStiefelNet(nn.Module):
-    """Differentiable Complex Stiefel HPD Phase-Steering Network (~44.9K params) using Eq. (4) Daleckii-Krein derivatives."""
+    """Differentiable Complex Stiefel HPD Phase-Steering Network (~44.9K params) using Eq. (6) Daleckii--Krein derivatives."""
 
     def __init__(self, n_fibers: int = 8, n_wins: int = 4, n_anchors: int = 24, d_out: int = 8, n_classes: int = 4, dropout: float = 0.60):
         super().__init__()
