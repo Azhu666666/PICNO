@@ -1,5 +1,5 @@
 """
-Theorem 3: Complex Hermitian Positive-Definite (HPD) Spectral Fiber Bundle
+Proposition 3: Complex Hermitian Positive-Definite (HPD) Spectral Fiber Bundle
 operations and phase-gauge-invariant Daleckii-Krein analytical differentiation.
 """
 

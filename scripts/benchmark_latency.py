@@ -1,13 +1,14 @@
 """
-Single-trial (B=1) pure-CPU and optional CUDA latency benchmark for PICNO (Table 6).
+Single-trial (B=1) pure-CPU and optional CUDA end-to-end latency benchmark for PICNO (Table 6).
 
-Reproduces single-trial real-time latency across PICNO branches (B2, B3, B4) and unified
-profiles (PICNO-3 Unified, PICNO-4 Offline) on 4-second (T=1000, 250 Hz) EEG trials, as well
-as cross-hardware invariance across 62-ch, 22-ch, 13-ch, and 3-ch montages.
+Reproduces single-trial real-time latency across PICNO branches (B1_EM analytic end-to-end,
+B2 Complex Stiefel Prop. 3 proof-of-concept, B3 Dual-Field Env./MRCP, B4 Closed Lie-SSM)
+and the unified PICNO-3 profile (1-seed serial and 3-seed batched) on 4-second (T=1000,
+250 Hz) EEG trials, as well as cross-hardware invariance across 62-, 22-, 13-, and 3-ch.
 
 Usage:
     python scripts/benchmark_latency.py
-    python scripts/benchmark_latency.py --iters 50 --include-cuda
+    python scripts/benchmark_latency.py --iters 40 --include-cuda
 """
 
 from __future__ import annotations
@@ -25,13 +26,18 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import numpy as np
 import torch
 
 from picno import (
+    PICNOB1AnalyticHPD,
     PICNOB2ComplexStiefelNet,
     PICNOB3DualFieldEnvNet,
     PICNOB4ClosedLieSSMNet,
+    analytic_hilbert_signal,
+    build_lowdin_stiefel_polar_frame,
     get_standard_1005_sphere_coords,
+    hpd_tangent_vectorize,
 )
 
 OPENBMI_62 = [
@@ -75,24 +81,59 @@ def benchmark_device(device: torch.device, warmup: int, iters: int, n_samples: i
     coords22 = get_standard_1005_sphere_coords(BCI2A_22).to(device)
     x_raw = torch.randn(1, 22, n_samples, device=device)
     x_ea = torch.randn(1, 22, n_samples, device=device)
+    x_np = x_raw.detach().cpu().numpy()
+    b1_helper = PICNOB1AnalyticHPD(sfreq=250.0, causal=False)
+    L_p, P_perp, _ = build_lowdin_stiefel_polar_frame(coords22.cpu(), b3.frontend.anchor_coords.cpu(), sigma=b3.frontend.sigma)
+    eye_24 = torch.eye(24, dtype=torch.complex128)
+    P_c = P_perp.to(torch.complex128)
+    inv_ref = eye_24.unsqueeze(0)
+    w_len = min(500, n_samples)
+    w_starts = [0, max(0, (n_samples - w_len) // 3), max(0, 2 * (n_samples - w_len) // 3), max(0, n_samples - w_len)]
+
+    def _run_b1_e2e():
+        feats = []
+        for lo, hi in b1_helper.DEFAULT_FIBERS:
+            xf = b1_helper._filter(x_np, lo, hi)
+            z = torch.einsum("mc,bct->bmt", L_p, torch.from_numpy(xf).float())
+            a = analytic_hilbert_signal(z).to(torch.complex128)
+            for st in w_starts:
+                seg = a[:, :, st : st + w_len]
+                seg = seg - seg.mean(dim=-1, keepdim=True)
+                cov = torch.matmul(seg, seg.conj().transpose(-1, -2)) / float(max(w_len - 1, 1))
+                tr = torch.diagonal(cov, dim1=-2, dim2=-1).real.sum(-1).clamp_min(1e-8) / 22.0
+                H = 0.96 * (cov / tr.view(-1, 1, 1)) + 0.04 * eye_24 + P_c
+                H_w = inv_ref @ H @ inv_ref
+                ev, U = torch.linalg.eigh(0.5 * (H_w + H_w.conj().transpose(-1, -2)))
+                S = torch.matmul(U * torch.log(ev.real.clamp_min(1e-6)).unsqueeze(-2).to(U.dtype), U.conj().transpose(-1, -2))
+                feats.append(hpd_tangent_vectorize(S))
+        return torch.cat(feats, dim=-1)
+
     h_raw = torch.eye(24, dtype=torch.complex64, device=device).view(1, 1, 1, 24, 24).repeat(1, 8, 4, 1, 1)
     h_rest = h_raw.clone()
 
-    t_b2 = _time_fn(lambda: b2(h_raw, h_rest), warmup, iters, use_cuda)
+    t_b1_e2e = _time_fn(_run_b1_e2e, max(3, warmup // 2), max(10, iters // 2), False)
+    t_b2_nn = _time_fn(lambda: b2(h_raw, h_rest), warmup, iters, use_cuda)
     t_b3 = _time_fn(lambda: b3(x_raw, x_ea, coords22), warmup, iters, use_cuda)
     t_b4 = _time_fn(lambda: b4(x_raw, x_ea, coords22), warmup, iters, use_cuda)
 
+    # 3-seed batched forward for B3 + B4 plus shared B1_EM extraction
+    x_raw_3 = x_raw.repeat(3, 1, 1)
+    x_ea_3 = x_ea.repeat(3, 1, 1)
+    t_3s_nn = _time_fn(lambda: (b3(x_raw_3, x_ea_3, coords22), b4(x_raw_3, x_ea_3, coords22)), warmup, iters, use_cuda)
+
     params = {
+        "B1": 0,
         "B2": sum(p.numel() for p in b2.parameters()),
         "B3": sum(p.numel() for p in b3.parameters()),
         "B4": sum(p.numel() for p in b4.parameters()),
     }
     timings = {
-        "B2": t_b2,
+        "B1_e2e": t_b1_e2e,
+        "B2_nn": t_b2_nn,
         "B3": t_b3,
         "B4": t_b4,
-        "PICNO-3": t_b3 + t_b4,
-        "PICNO-4": t_b2 + t_b3 + t_b4,
+        "PICNO-3_1s": t_b1_e2e + t_b3 + t_b4,
+        "PICNO-3_3s_batched": t_b1_e2e + t_3s_nn,
     }
 
     montage_ms = {}
@@ -126,11 +167,12 @@ def main() -> None:
     print("\n| Branch / Profile | Neural Params | Pure CPU (ms) |" + (" CUDA (ms) |" if tg else ""))
     print("| :--- | ---: | ---: |" + (" ---: |" if tg else ""))
     rows = [
-        ("Branch B2 (Complex Stiefel)", p["B2"], "B2"),
+        ("Branch B1_EM (Analytic HPD E2E)", p["B1"], "B1_e2e"),
+        ("Branch B2 (Complex Stiefel, NN only)", p["B2"], "B2_nn"),
         ("Branch B3 (Dual-Field Env./MRCP)", p["B3"], "B3"),
         ("Branch B4 (Closed Lie-SSM)", p["B4"], "B4"),
-        ("PICNO-3 Unified [B1, B3, B4]", p["B3"] + p["B4"], "PICNO-3"),
-        ("PICNO-4 Offline [B1, B2, B3, B4]", p["B2"] + p["B3"] + p["B4"], "PICNO-4"),
+        ("PICNO-3 Unified (1-Seed E2E)", p["B3"] + p["B4"], "PICNO-3_1s"),
+        ("PICNO-3 Unified (3-Seed Batched E2E)", 3 * (p["B3"] + p["B4"]), "PICNO-3_3s_batched"),
     ]
     for name, n_p, key in rows:
         line = f"| {name} | {n_p:,} | {tc[key]:.2f} |"
@@ -138,8 +180,9 @@ def main() -> None:
             line += f" {tg[key]:.2f} |"
         print(line)
 
-    margin = 200.0 / max(tc["PICNO-3"], 1e-6)
-    print(f"\nClinical closed-loop budget (200 ms): PICNO-3 Pure-CPU = {tc['PICNO-3']:.2f} ms ({margin:.2f}x real-time margin)")
+    margin = 200.0 / max(tc["PICNO-3_1s"], 1e-6)
+    print(f"\nClinical closed-loop budget (200 ms): PICNO-3 1-Seed E2E Pure-CPU = {tc['PICNO-3_1s']:.2f} ms ({margin:.2f}x real-time margin)")
+    print(f"3-Seed Batched E2E Pure-CPU = {tc['PICNO-3_3s_batched']:.2f} ms")
 
     print("\nCross-hardware fixed-weight latency (PICNO-3, Pure CPU):")
     for label, ms in cpu_res["montage_ms"].items():

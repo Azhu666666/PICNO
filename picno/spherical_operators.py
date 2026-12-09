@@ -1,10 +1,10 @@
 """
 Spherical physical operators on S^2 for montage-invariant EEG decoding:
   - Canonical 24 bilateral sensorimotor anchor grid {q_m}_{m=1}^{24}
-  - Theorem 1: Lowdin-Stiefel polar-isometric projection L_polar = U V^T with
-               orthogonal-complement identity anchoring P_perp = I_M - U U^T
-  - Theorem 2: Zero-parameter discrete Maxwell-Poisson spherical surface CSD
-               Delta_S2 = I_M - beta D^{-1} W_geo
+  - Proposition 1: Lowdin-Stiefel polar-isometric projection L_polar = U V^T with
+                   orthogonal-complement identity anchoring P_perp = I_M - U U^T
+  - Proposition 2: Zero-parameter discrete Maxwell-Poisson spherical surface CSD
+                   Delta_S2 = I_M - beta D^{-1} W_geo
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def build_lowdin_stiefel_polar_frame(
     sigma: float = 0.22,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-    Theorem 1: Compute Lowdin-Stiefel polar-isometric projection L_polar = U V^T
+    Proposition 1: Compute Lowdin-Stiefel polar-isometric projection L_polar = U V^T
     and orthogonal-complement projector P_perp = I_M - U U^T from Eq. (1).
 
     Args:
@@ -97,7 +97,7 @@ def build_spherical_csd_operator(
     beta: float = 0.85,
 ) -> torch.Tensor:
     """
-    Theorem 2: Zero-parameter discrete Maxwell-Poisson spherical surface Laplacian
+    Proposition 2: Zero-parameter discrete Maxwell-Poisson spherical surface Laplacian
     Delta_S2 = I_M - beta * D^{-1} W_geo on fixed canonical anchors.
     """
     if anchor_coords is None:

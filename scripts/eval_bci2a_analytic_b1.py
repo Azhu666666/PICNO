@@ -4,7 +4,7 @@ Leakage-free evaluation of zero-neural-parameter PICNO-B1 on public BCI Competit
 Demonstrates:
   1. Strict separation of Training (Session T) and Evaluation (Session E) with zero target labels.
   2. Offline zero-phase (filtfilt) and strict hardware-causal unidirectional (sosfilt) modes.
-  3. Zero-neural-parameter Hilbert-HPD bundle on S^2 x H++(24)^8 (Theorem 1 + Theorem 3).
+  3. Zero-neural-parameter Hilbert-HPD bundle on S^2 x H++(24)^8 (Propositions 1 & 3, real-ref Re(M)).
   4. Built-in synthetic --demo mode so reviewers without local GDF files can run the exact code path.
 
 Usage:

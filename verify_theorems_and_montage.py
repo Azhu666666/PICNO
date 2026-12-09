@@ -1,13 +1,14 @@
 """
-Zero-dataset pure-CPU verification suite for Theorems 1-3 and montage invariance.
+Zero-dataset pure-CPU verification suite for Propositions 1-3 and montage invariance.
 Verifies:
-  1. Theorem 1: Condition number elimination (191.34 -> 1.0000), exact AIRM preservation
+  1. Proposition 1: Condition number elimination (191.34 -> 1.0000), exact AIRM preservation
      in underdetermined regimes (22-ch, 13-ch, 3-ch), AND non-expansive contraction in
      overdetermined high-density caps (62-ch -> 24 anchors).
-  2. Theorem 2: Zero-parameter spherical CSD spectral bounds [0.15, 1.85) and >= 6.67x
-     common-mode volume-conduction suppression.
-  3. Theorem 3: Phase-gauge-invariant Daleckii-Krein analytical derivative vs. central
-     finite differences (< 1e-8 relative error) and explicit phase-gauge invariance check.
+  2. Proposition 2: Zero-parameter spherical CSD spectral bounds [0.15, 1.85), >= 6.67x
+     common-mode suppression, and composite operator bound kappa_r(Delta_S2 L_polar) <= (1+beta)/(1-beta).
+  3. Proposition 3: Real-symmetric reference Re(M)^{-1/2} zero-lag imaginary-leakage invariance (== 0),
+     phase-gauge-invariant Daleckii-Krein analytical derivative vs. central finite differences (< 1e-8),
+     and explicit phase-gauge invariance check.
   4. Identical fixed-weight forward pass of B2, B3, and B4 across 62 -> 22 -> 13 -> 3 channels.
   5. Uniform-prior single-trial entropy-weighted Log-PoE fusion (Eq. 5).
 
@@ -67,14 +68,14 @@ def main() -> None:
     torch.manual_seed(42)
     print("=== PICNO Mathematical & Montage-Invariance Verification ===")
 
-    # 1. Theorem 1: Condition number elimination, exact AIRM isometry (C<=M), contraction (C>M)
+    # 1. Proposition 1: Condition number elimination, exact AIRM isometry (C<=M), contraction (C>M)
     c22 = get_standard_1005_sphere_coords(BCI2A_22)
     L22, _, K22 = build_lowdin_stiefel_polar_frame(c22)
     sv_k = torch.linalg.svdvals(K22.double())
     sv_l = torch.linalg.svdvals(L22.double())
     kappa_k = float((sv_k[0] / sv_k[-1]).item())
     kappa_l = float((sv_l[0] / sv_l[-1]).item())
-    print(f"[Theorem 1] 22-ch -> 24 anchors: kappa(K_gauss)={kappa_k:.2f} -> kappa_r(L_polar)={kappa_l:.6f}")
+    print(f"[Proposition 1] 22-ch -> 24 anchors: kappa(K_gauss)={kappa_k:.2f} -> kappa_r(L_polar)={kappa_l:.6f}")
     assert abs(kappa_l - 1.0) < 1e-5
 
     for name, chs in [("22-ch BCI-2a", BCI2A_22), ("13-ch BNCI15", BNCI15_13), ("3-ch Sparse", SPARSE_3)]:
@@ -103,17 +104,32 @@ def main() -> None:
     print(f"  [62-ch OpenBMI (Case B: C>M)] Non-expansive contraction: d_proj={d_62_proj:.4f} <= d_orig={d_62_orig:.4f}")
     assert d_62_proj <= d_62_orig + 1e-6
 
-    # 2. Theorem 2: Zero-parameter spherical CSD spectral bounds
+    # 2. Proposition 2: Zero-parameter spherical CSD spectral bounds & composite conditioning bound
     Delta = build_spherical_csd_operator(beta=0.85)
     eigvals = torch.linalg.eigvals(Delta.double()).real
     common_att = float(torch.linalg.norm(Delta @ torch.ones(24)) / torch.linalg.norm(torch.ones(24)))
+    sv_comp = torch.linalg.svdvals((Delta.double() @ L22.double()))
+    kappa_comp = float((sv_comp[0] / sv_comp[-1]).item())
     print(
-        f"[Theorem 2] Spherical CSD spectrum in [{eigvals.min():.4f}, {eigvals.max():.4f}], "
-        f"common-mode attenuation={common_att:.4f} (contrast gain >= {1.0/common_att:.2f}x)"
+        f"[Proposition 2] Spherical CSD spectrum in [{eigvals.min():.4f}, {eigvals.max():.4f}], "
+        f"common-mode attenuation={common_att:.4f} (contrast gain >= {1.0/common_att:.2f}x), "
+        f"composite kappa_r(Delta L_polar)={kappa_comp:.2f} <= 12.33"
     )
-    assert eigvals.min() > 0.14 and abs(common_att - 0.15) < 1e-5
+    assert eigvals.min() > 0.14 and abs(common_att - 0.15) < 1e-5 and kappa_comp <= (1.85 / 0.15) + 1e-3
 
-    # 3. Theorem 3: Daleckii-Krein finite-difference gradient check & phase-gauge invariance
+    # 3. Proposition 3: Zero-lag real-ref invariance + Daleckii-Krein gradient check
+    # Verify real-symmetric reference Re(M)^{-1/2} prevents zero-lag imaginary leakage
+    R_zero_lag = torch.randn(6, 6, dtype=torch.float64)
+    H_real_only = (R_zero_lag @ R_zero_lag.T + 0.5 * torch.eye(6, dtype=torch.float64)).to(torch.complex128)
+    M_complex = H_real_only + 0.2j * (torch.triu(torch.ones(6, 6), 1) - torch.tril(torch.ones(6, 6), -1))
+    M_re = 0.5 * (M_complex.real + M_complex.real.T)
+    ev_r, U_r = torch.linalg.eigh(M_re)
+    W_re = (U_r * ev_r.clamp_min(1e-8).rsqrt().unsqueeze(-2)) @ U_r.T
+    S_real_ref = hermitian_log_eig(W_re.to(torch.complex128) @ H_real_only @ W_re.to(torch.complex128))
+    imag_leak = float(torch.linalg.norm(S_real_ref.imag).item())
+    print(f"[Proposition 3] Real-ref Re(M)^(-1/2) zero-lag imaginary leakage: {imag_leak:.2e}")
+    assert imag_leak < 1e-12
+
     d = 6
     A_c = torch.randn(d, d, dtype=torch.complex128)
     H0 = A_c @ A_c.conj().T + 0.5 * torch.eye(d, dtype=torch.complex128)
@@ -133,7 +149,7 @@ def main() -> None:
     fd = float(((f_plus - f_minus) / (2.0 * h)).item())
     an = float(torch.real(torch.sum(g_analytic * D_c.conj())).item())
     rel_err = abs(fd - an) / max(abs(an), 1e-12)
-    print(f"[Theorem 3] Daleckii-Krein analytical vs. finite-diff relative error: {rel_err:.2e}")
+    print(f"[Proposition 3] Daleckii-Krein analytical vs. finite-diff relative error: {rel_err:.2e}")
     assert rel_err < 1e-7
 
     # 4. Single fixed-weight forward pass of B2, B3, B4 across 62 -> 22 -> 13 -> 3 channels

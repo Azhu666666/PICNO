@@ -1,6 +1,6 @@
 """
 Complete montage-invariant PICNO readout branches (3-128 channels) sharing the
-exact Theorem 1 (L_polar + P_perp) and Theorem 2 (Spherical Surface CSD) front-end:
+exact Proposition 1 (L_polar + P_perp) and Proposition 2 (Spherical Surface CSD) front-end:
   - Branch B1 (PICNOB1AnalyticHPD):      0 neural params, analytic Hilbert-HPD bundle + dual-Gram L2 LR
   - Branch B2 (PICNOB2ComplexStiefelNet): ~45K params, complex Stiefel beamforming + Daleckii-Krein log
   - Branch B3 (PICNOB3DualFieldEnvNet):   ~84K params, 250 Hz dual-field [V, J_r] log-envelope & MRCP TCN
@@ -199,7 +199,7 @@ def sym_to_vec(S: torch.Tensor) -> torch.Tensor:
 
 
 class PolarDualFieldFrontend(nn.Module):
-    """Parameter-free Theorem 1 + Theorem 2 physical operator mapping (B, C, T) -> [V, J_r] (B, 2, 24, T)."""
+    """Parameter-free Proposition 1 + Proposition 2 physical operator mapping (B, C, T) -> [V, J_r] (B, 2, 24, T)."""
 
     def __init__(self, n_anchors: int = 24, sigma: float = 0.22, sigma_csd: float = 0.35, beta: float = 0.85):
         super().__init__()
@@ -291,13 +291,21 @@ class PICNOB1AnalyticHPD:
                 ev, U = torch.linalg.eigh(0.5 * (S + S.conj().transpose(-1, -2)))
                 return torch.matmul(U * torch.exp(ev.real.clamp(-10, 10)).unsqueeze(-2).to(U.dtype), U.conj().transpose(-1, -2))
 
+            # Real-symmetric reference Re(M)^{-1/2} strictly preserves the real SPD subspace
+            # so zero-lag volume-conduction mixtures produce identically zero Im(log H_hat).
+            def _real_sym_inv_sqrt(M_c: torch.Tensor) -> torch.Tensor:
+                M_re = 0.5 * (M_c.real + M_c.real.transpose(-1, -2))
+                ev, U = torch.linalg.eigh(M_re)
+                W = torch.matmul(U * ev.clamp_min(1e-6).rsqrt().unsqueeze(-2), U.transpose(-1, -2))
+                return W.to(torch.complex128)
+
             mT = _hpd_exp(_hpd_log(cT).mean(dim=0, keepdim=True))
-            invT = _hpd_inv_sqrt(mT)
+            invT = _real_sym_inv_sqrt(mT)
             tT = _hpd_log(invT @ cT @ invT)
             tE_zs = _hpd_log(invT @ cE @ invT)
 
             mE = _hpd_exp(_hpd_log(cE).mean(dim=0, keepdim=True))
-            invE = _hpd_inv_sqrt(mE)
+            invE = _real_sym_inv_sqrt(mE)
             tE_rpa = _hpd_log(invE @ cE @ invE)
 
             ftr_l.append(hpd_tangent_vectorize(tT).numpy())
@@ -463,7 +471,7 @@ class PICNOB2ComplexStiefelNet(nn.Module):
 class PICNOB3DualFieldEnvNet(nn.Module):
     """
     Montage-invariant (3-128 ch) Dual-Field [V, J_r] Spectral-Envelope & MRCP Network (Branch B3).
-    Operates at 250 Hz on canonical dual electromagnetic fields from Theorems 1 & 2.
+    Operates at 250 Hz on canonical dual electromagnetic fields from Propositions 1 & 2.
     """
 
     def __init__(self, n_classes: int = 4, n_anchors: int = 24, f_env: int = 24, f_mrcp: int = 16, dropout: float = 0.50):
